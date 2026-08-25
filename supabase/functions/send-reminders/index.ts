@@ -19,10 +19,10 @@ const supabase = createClient(SUPABASE_URL, SERVICE_ROLE);
 
 // 프런트 utils/exam.js와 동일한 단계 순서
 const MILESTONES: [string, string][] = [
-  ['written_apply_end', '필기접수'],
+  ['written_apply_start', '필기접수'],
   ['written_exam_start', '필기시험'],
   ['written_result_date', '필기발표'],
-  ['practical_apply_end', '실기접수'],
+  ['practical_apply_start', '실기접수'],
   ['practical_exam_start', '실기시험'],
   ['final_result_date', '실기발표'],
 ];
@@ -51,7 +51,7 @@ Deno.serve(async () => {
   // 필요한 시험/공고만 로드
   const { data: exams } = await supabase
     .from('exam_schedules')
-    .select('id,round,certifications(name),written_apply_end,written_exam_start,written_result_date,practical_apply_end,practical_exam_start,final_result_date');
+    .select('id,round,certifications(name),written_apply_start,written_exam_start,written_result_date,practical_apply_start,practical_exam_start,final_result_date');
   const { data: jobs } = await supabase
     .from('job_postings')
     .select('id,company_name,position,due_date');

@@ -4,12 +4,12 @@ import { html } from '../utils/dom.js';
 import { daysUntil, formatDate } from '../utils/date.js';
 import { getProgress, toggleStage } from '../services/progressService.js';
 
-// 접수는 마감일, 시험/발표는 해당일 기준 (nextMilestone과 동일 기준)
+// 기간 일정은 시작일 기준으로 표시한다 (nextMilestone과 동일 기준).
 const GROUPS = [
   {
     label: '필기',
     steps: [
-      { key: 'written_apply', label: '접수', dateKey: 'written_apply_end' },
+      { key: 'written_apply', label: '접수', dateKey: 'written_apply_start' },
       { key: 'written_exam', label: '시험', dateKey: 'written_exam_start' },
       { key: 'written_result', label: '발표', dateKey: 'written_result_date' },
     ],
@@ -17,7 +17,7 @@ const GROUPS = [
   {
     label: '실기',
     steps: [
-      { key: 'practical_apply', label: '접수', dateKey: 'practical_apply_end' },
+      { key: 'practical_apply', label: '접수', dateKey: 'practical_apply_start' },
       { key: 'practical_exam', label: '시험', dateKey: 'practical_exam_start' },
       { key: 'practical_result', label: '발표', dateKey: 'final_result_date' },
     ],
