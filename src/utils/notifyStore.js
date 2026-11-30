@@ -1,7 +1,4 @@
-// 알림 기록 저장소 — IndexedDB.
-// WHY: A(로컬,페이지)와 B(푸시,SW)가 같은 기록을 써야 하는데 SW는 localStorage 접근 불가.
-//      IndexedDB는 페이지·SW 양쪽에서 접근 가능 → 통합 알림함의 단일 출처.
-// 같은 DB 정의가 sw.js에도 인라인돼 있음(클래식 SW라 import 불가). 변경 시 함께 수정.
+// 기기별 로컬 알림 기록. 예전 알림함을 그대로 볼 수 있도록 저장소 형식을 유지한다.
 const DB = 'qh-notify';
 const STORE = 'log';
 const VERSION = 1;

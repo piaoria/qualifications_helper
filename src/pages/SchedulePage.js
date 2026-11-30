@@ -1,20 +1,17 @@
 // 일정 탭 — 자격증 단계 타임라인 + 달력 (세그먼트 전환)
 import { html, esc } from '../utils/dom.js';
 import { Icon } from '../components/Icon.js';
-import { LoadingState, ErrorState } from '../components/EmptyState.js';
 import { DdayBadge } from '../components/DdayBadge.js';
 import { CertTimeline } from '../components/CertTimeline.js';
 import { nextMilestone } from '../utils/exam.js';
 import { daysUntil } from '../utils/date.js';
 import { isPinned, togglePin } from '../services/pinService.js';
 import { isAlarmOn, toggleAlarm } from '../services/alarmService.js';
-import { ensurePermission } from '../services/notifyService.js';
-import { subscribePush, syncAlarms } from '../services/pushService.js';
-import { getExamSchedules } from '../services/certificationService.js';
-import { plans2027 } from '../data/schedules-2027.mjs';
+import { ensurePermission, runLocalCheck } from '../services/notifyService.js';
+import { getExamSchedules, plans2027 } from '../data/schedules-2027.mjs';
 import { mountCalendar } from './CalendarPage.js';
 
-export const SchedulePage = async (mount) => {
+export const SchedulePage = (mount) => {
   const view = html(`
     <section class="page">
       <h2 class="page__title">${Icon('calendar')}<span>일정</span></h2>
@@ -22,21 +19,13 @@ export const SchedulePage = async (mount) => {
         <button class="seg__btn seg__btn--active" data-seg="timeline">타임라인</button>
         <button class="seg__btn" data-seg="calendar">달력</button>
       </div>
+      <p class="card__round">시험 알림은 앱을 열 때만 확인합니다.</p>
       <div id="sched-body"></div>
     </section>
   `);
   const body = view.querySelector('#sched-body');
-  body.append(LoadingState());
   mount.replaceChildren(view);
-
-  let exams = [];
-  try {
-    exams = await getExamSchedules();
-  } catch (err) {
-    body.replaceChildren(ErrorState('데이터를 불러오지 못했어요'));
-    console.error(err);
-    return;
-  }
+  const exams = getExamSchedules();
 
   let seg = 'timeline';
 
@@ -75,7 +64,7 @@ export const SchedulePage = async (mount) => {
           <header class="card__head">
             <h3 class="card__title">${esc(name)}</h3>
             <div class="card__dday">
-              <button ${e.bundledOnly ? 'disabled title="서버 동기화 후 알림 사용 가능"' : 'title="시험 일정 알림"'} class="alarm ${alarmOn ? 'alarm--on' : ''}" data-alarm aria-label="알림">${Icon('bell', { fill: alarmOn })}</button>
+              <button title="앱을 열 때 시험 일정 알림" class="alarm ${alarmOn ? 'alarm--on' : ''}" data-alarm aria-label="알림">${Icon('bell', { fill: alarmOn })}</button>
               <button class="pin ${pinned ? 'pin--on' : ''}" data-pin>${pinned ? '고정됨' : '고정'}</button>
               ${dday}
             </div>
@@ -83,7 +72,6 @@ export const SchedulePage = async (mount) => {
           <p class="card__round">${esc(e.round || '')}</p>
           ${e.sourceUrl ? `<p class="card__round"><a href="${esc(e.sourceUrl)}" target="_blank" rel="noopener noreferrer">${esc(e.sourceLabel)}</a></p>` : ''}
           ${e.scheduleNote ? `<p class="card__round">${esc(e.scheduleNote)}</p>` : ''}
-          ${e.bundledOnly ? '<p class="card__round">서버 동기화 후 알림을 켤 수 있어요.</p>' : ''}
         </article>
       `);
       card.querySelector('[data-pin]').addEventListener('click', () => {
@@ -93,11 +81,10 @@ export const SchedulePage = async (mount) => {
       card.querySelector('[data-alarm]').addEventListener('click', async () => {
         if (!alarmOn) {
           await ensurePermission();
-          await subscribePush(); // VAPID 미설정 시 no-op (A만 동작)
         }
         toggleAlarm('exam', e.id);
-        syncAlarms(); // 서버 푸시 대상 갱신 (push 미설정 시 no-op)
         renderTimeline();
+        if (!alarmOn) runLocalCheck([e]).catch(console.warn);
       });
       card.append(CertTimeline(e));
       list.append(card);

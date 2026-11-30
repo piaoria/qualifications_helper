@@ -45,32 +45,27 @@ export const plans2027 = {
   },
 };
 
-export const scheduleKey2027 = (name, row) => {
-  const year = row.year ?? Number(/20\d{2}/.exec(row.round ?? '')?.[0]);
-  const round = /(\d+)\s*회/.exec(row.round ?? '')?.[1];
-  return year === 2027 && round ? `${name}:${round}` : null;
-};
+// 최근 응시 회차의 결과일과 DAsP 참고 일정도 서버 없이 표시한다.
+const recent2026 = [
+  { id: 'archive-2026-jeongcheogi-3', year: 2026, round: '2026년 제3회',
+    practical_exam_start: '2026-10-25', final_result_date: '2026-12-18',
+    certifications: { name: '정보처리기사' } },
+  { id: 'archive-2026-boan-4', year: 2026, round: '2026년 제4회',
+    practical_exam_start: '2026-11-14', practical_exam_end: '2026-11-29',
+    final_result_date: '2026-12-18', certifications: { name: '정보보안기사' } },
+  { id: 'archive-2026-bigdata-13', year: 2026, round: '2026년 제13회',
+    practical_exam_start: '2026-11-28', final_result_date: '2026-12-18',
+    certifications: { name: '빅데이터분석기사' } },
+  { id: 'archive-2026-dasp-61', year: 2026, round: '2026년 제61회',
+    written_apply_start: '2026-08-14', written_apply_end: '2026-08-21',
+    written_exam_start: '2026-09-19', written_result_date: '2026-10-08',
+    certifications: { name: 'DAsP' } },
+];
 
-// DB에 동기화되기 전에도 화면에 공식 일정 표시. 기존 DB 행이 있다면 ID를 유지.
-export const with2027Schedules = (database = []) => {
-  const official = Object.entries(plans2027).flatMap(([name, plan]) =>
-    plan.rows.map(row => [scheduleKey2027(name, row), name, plan, row]));
-  const keys = new Set(official.map(([key]) => key));
-  const matched = new Map();
-  const others = database.filter(row => {
-    const key = scheduleKey2027(row.certifications?.name, row);
-    const name = row.certifications?.name;
-    if (row.source === 'qnet' && ['정보보안기사', '빅데이터분석기사', 'DAsP', 'ADsP'].includes(name)) return false;
-    if (!keys.has(key)) return true;
-    if (!matched.has(key) || row.source === 'manual') matched.set(key, row);
-    return false;
-  });
-  return [...others, ...official.map(([key, name, plan, row]) => {
-    const db = matched.get(key);
-    const bundledId = `official-2027:${key}`;
-    return {
-      ...row, id: db?.id ?? bundledId, bundledId, certifications: { name },
-      sourceUrl: plan.url, sourceLabel: plan.source, scheduleNote: plan.note, bundledOnly: !db,
-    };
-  })];
-};
+export const getExamSchedules = () => [
+  ...recent2026,
+  ...Object.entries(plans2027).flatMap(([name, plan]) => plan.rows.map(row => ({
+    ...row, id: `official-2027:${name}:${/([0-9]+)회/.exec(row.round)[1]}`,
+    certifications: { name }, sourceUrl: plan.url, sourceLabel: plan.source, scheduleNote: plan.note,
+  }))),
+];

@@ -2,10 +2,10 @@
 import { html, esc } from '../utils/dom.js';
 import { daysUntil, ddayLabel } from '../utils/date.js';
 import { nextMilestone } from '../utils/exam.js';
-import { getExamSchedules } from '../services/certificationService.js';
+import { getExamSchedules } from '../data/schedules-2027.mjs';
 import { isPinned, togglePin } from '../services/pinService.js';
 import { DdayBadge } from '../components/DdayBadge.js';
-import { EmptyState, LoadingState, ErrorState } from '../components/EmptyState.js';
+import { EmptyState } from '../components/EmptyState.js';
 import { Icon } from '../components/Icon.js';
 
 // 원시 항목 → 표시용 정규화 (+ 고정 여부)
@@ -57,7 +57,7 @@ const Row = (it, onPin) => {
   return el;
 };
 
-export const DashboardPage = async (mount) => {
+export const DashboardPage = (mount) => {
   const view = html(`
     <section class="page">
       <h2 class="page__title">${Icon('bell')}<span>임박한 일정</span></h2>
@@ -65,17 +65,8 @@ export const DashboardPage = async (mount) => {
     </section>
   `);
   const body = view.querySelector('#dash-body');
-  body.append(LoadingState());
   mount.replaceChildren(view);
-
-  let exams = [];
-  try {
-    exams = await getExamSchedules();
-  } catch (err) {
-    body.replaceChildren(ErrorState('데이터를 불러오지 못했어요'));
-    console.error(err);
-    return;
-  }
+  const exams = getExamSchedules();
 
   const byDate = (a, b) => {
     const da = daysUntil(a.date);

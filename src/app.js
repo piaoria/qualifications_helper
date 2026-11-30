@@ -1,22 +1,19 @@
 // 앱 진입점 — 하단 nav 라우팅
 import { DashboardPage } from './pages/DashboardPage.js';
 import { SchedulePage } from './pages/SchedulePage.js';
-import { QuizPage } from './pages/QuizPage.js';
 import { runLocalCheck } from './services/notifyService.js';
-import { isPushActive } from './services/pushService.js';
-import { getExamSchedules } from './services/certificationService.js';
+import { getExamSchedules } from './data/schedules-2027.mjs';
 import { openInbox } from './components/NotifyInbox.js';
 import { unreadCount } from './utils/notifyStore.js';
 
 const routes = {
   dashboard: DashboardPage,
   schedule: SchedulePage,
-  quiz: QuizPage,
 };
 
 const view = document.getElementById('view');
 const tabs = document.querySelectorAll('.navbtn');
-const ORDER = ['dashboard', 'schedule', 'quiz'];
+const ORDER = ['dashboard', 'schedule'];
 let current = 'dashboard';
 
 const navigate = (name) => {
@@ -80,18 +77,16 @@ refreshBadge();
 // Service Worker 등록 (PWA 오프라인/설치)
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch((err) =>
+    navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch((err) =>
       console.error('SW 등록 실패:', err)
     );
   });
 }
 
-// 로컬 알림(A) — 앱 열릴 때 임박 일정 검사. 권한 있을 때만 동작, 실패해도 앱엔 영향 없음.
-// 단, 서버 푸시(B) 구독 중이면 같은 알림 중복이라 건너뜀.
+// 로컬 알림 — 앱을 열 때 임박 일정 검사. 백그라운드 푸시는 사용하지 않는다.
 window.addEventListener('load', async () => {
   try {
-    if (await isPushActive()) return;
-    const exams = await getExamSchedules();
+    const exams = getExamSchedules();
     await runLocalCheck(exams);
     await refreshBadge();
   } catch (err) {

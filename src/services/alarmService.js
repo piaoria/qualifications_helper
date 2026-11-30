@@ -31,6 +31,8 @@ export const toggleAlarm = (type, id, days = DEFAULT_DAYS) => {
 // 켜진 항목만 [{ type, id, days }] 로 반환
 export const listAlarms = () =>
   Object.entries(load()).map(([k, v]) => {
-    const [type, id] = k.split(':');
+    const separator = k.indexOf(':');
+    const type = k.slice(0, separator);
+    const id = k.slice(separator + 1);
     return { type, id, days: v.days ?? DEFAULT_DAYS };
   });

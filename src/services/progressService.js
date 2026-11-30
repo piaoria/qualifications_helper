@@ -24,11 +24,3 @@ export const toggleStage = (scheduleId, stageKey) => {
   else data[scheduleId][stageKey] = 'pass';
   save(data);
 };
-
-export const restoreBundledProgress = (from, to) => {
-  const data = load();
-  if (!data[from]) return;
-  data[to] = { ...data[from], ...data[to] };
-  delete data[from];
-  save(data);
-};

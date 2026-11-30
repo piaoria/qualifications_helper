@@ -1,7 +1,7 @@
 {
   "name": "취준이",
   "short_name": "취준이",
-  "description": "자격증 시험 일정과 학습 관리",
+  "description": "자격증 시험 일정과 달력",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

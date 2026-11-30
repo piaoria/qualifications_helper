@@ -21,11 +21,3 @@ export const togglePin = (type, id) => {
   save(s);
   return s.has(k);
 };
-
-// 동기화 전 고정한 일정은 DB ID가 생겼을 때 기존 설정으로 이어간다.
-export const restoreBundledPin = (from, to) => {
-  const pins = load();
-  if (!pins.delete(pinKey('exam', from))) return;
-  pins.add(pinKey('exam', to));
-  save(pins);
-};
