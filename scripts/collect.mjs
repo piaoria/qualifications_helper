@@ -1,19 +1,16 @@
-// 데이터 수집 스크립트 — 큐넷(자격증 일정) + 원티드(공고)
+// 자격증 시험 일정 수집 및 공식 시행계획 동기화
 // GitHub Actions cron에서 실행. service_role 키로 Supabase에 upsert.
 //
 // 필요 env:
 //   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, DATA_GO_KR_KEY
-//   SARAMIN_ACCESS_KEY (선택: 있으면 사람인 공고도 수집)
 //   DRY_RUN=1 이면 DB 쓰기 없이 콘솔 출력만 (로컬 테스트용)
+
+import { plans2027, scheduleKey2027 } from '../src/data/schedules-2027.mjs';
 
 const {
   SUPABASE_URL,
   SUPABASE_SERVICE_ROLE_KEY,
   DATA_GO_KR_KEY,
-  SARAMIN_ACCESS_KEY,
-  GEMINI_API_KEY,
-  QUIZ_ONLY,
-  QUIZ_CERTS,
   DRY_RUN,
 } = process.env;
 
@@ -58,17 +55,19 @@ const logSync = async (source, status, count, error) => {
 // 자격증 종목이 없으면 추가 (수동 일정 종목 자동 시드). 이미 있으면 무시.
 const ensureCert = async (name) => {
   const r = await sb(`certifications?select=id&name=eq.${encodeURIComponent(name)}`);
+  if (!r.ok) throw new Error(`자격증 확인 실패: ${r.status}`);
   const existing = await r.json();
   if (Array.isArray(existing) && existing.length) return;
   if (dry) {
     console.log(`[DRY] certification 추가: ${name}`);
     return;
   }
-  await sb('certifications', {
+  const created = await sb('certifications', {
     method: 'POST',
     headers: { Prefer: 'return=minimal' },
     body: JSON.stringify([{ name, is_active: true }]),
-  }).catch((e) => console.log(`certification 추가 실패(${name}): ${e.message}`));
+  });
+  if (!created.ok) throw new Error(`자격증 추가 실패(${name}): ${created.status}`);
   console.log(`certification 추가: ${name}`);
 };
 
@@ -78,7 +77,6 @@ const toDate = (s) => {
   const v = String(s);
   return `${v.slice(0, 4)}-${v.slice(4, 6)}-${v.slice(6, 8)}`;
 };
-const norm = (s) => (s || '').replace(/\s/g, '');
 
 // ============================================================
 // 1. 큐넷 — 국가자격 시험일정
@@ -143,11 +141,8 @@ const collectQnet = async () => {
     console.log('DATA_GO_KR_KEY 없음 → 큐넷 수집 건너뜀');
     return;
   }
-  // 수동 일정 종목(ADsP/DAsP 등) 자동 시드 후 조회
-  for (const name of Object.keys(MANUAL_SCHEDULES)) await ensureCert(name);
-
-  // 추적 종목 조회
-  const certRes = await sb('certifications?select=id,name,qnet_code&is_active=eq.true');
+  const certRes = await sb('certifications?select=id,name,category&is_active=eq.true');
+  if (!certRes.ok) throw new Error(`자격증 조회 실패: ${certRes.status}`);
   const certs = await certRes.json();
   const year = new Date().getFullYear();
 
@@ -189,13 +184,11 @@ const collectQnet = async () => {
 
   const now = new Date().toISOString();
   const rows = [];
-  const manualCertIds = [];
 
   for (const cert of certs) {
     const manual = MANUAL_SCHEDULES[cert.name];
     if (manual) {
       // 큐넷 API에 없는 종목(별도 시행) → 직접 입력한 일정 사용
-      manualCertIds.push(cert.id);
       for (const m of manual) {
         rows.push({ certification_id: cert.id, source: 'manual', raw: { manual: true }, fetched_at: now, ...m });
       }
@@ -204,6 +197,7 @@ const collectQnet = async () => {
       const grade = cert.category || '기사';
       const matched = items.filter((it) => gradeOf(it.description) === grade);
       for (const it of matched) {
+        if (Number(it.implYy) === 2027 && plans2027[cert.name]?.rows.length) continue;
         rows.push({
           certification_id: cert.id,
           source: 'qnet',
@@ -238,328 +232,52 @@ const collectQnet = async () => {
   ];
   const deduped = [...seen.values()].map((r) => Object.fromEntries(COLS.map((c) => [c, r[c] ?? null])));
 
-  // 수동 종목에 과거 잘못 들어간 큐넷(정기 기사) 행 제거
-  if (!dry) {
-    for (const id of manualCertIds) {
-      await sb(`exam_schedules?certification_id=eq.${id}&source=eq.qnet`, {
-        method: 'DELETE',
-        headers: { Prefer: 'return=minimal' },
-      }).catch(() => {});
-    }
-  }
-
   const n = await upsert('exam_schedules', deduped, 'certification_id,round');
-  console.log(`큐넷: ${items.length}건 수신 → ${n}건 저장 (수동 ${manualCertIds.length}종목)`);
+  console.log(`큐넷: ${items.length}건 수신 → ${n}건 저장`);
   await logSync('qnet', 'success', n);
 };
 
-// ============================================================
-// 2. 원티드 — 채용 공고
-// ============================================================
-// 직무명 → 원티드 카테고리 매핑
-const WANTED_JOBS = {
-  Frontend: { job_group_id: 518, job_ids: 669 },
-};
+const syncOfficial = async () => {
+  const names = new Set([...Object.keys(MANUAL_SCHEDULES), ...Object.keys(plans2027)]);
+  for (const name of names) await ensureCert(name);
 
-const collectWanted = async () => {
-  const filterRes = await sb('job_filters?select=*&is_active=eq.true');
-  const filters = await filterRes.json();
-
-  let total = 0;
-  for (const f of filters) {
-    const map = WANTED_JOBS[f.job_category];
-    if (!map) {
-      console.log(`원티드 매핑 없음: ${f.job_category} → 건너뜀`);
-      continue;
+  const certRes = await sb('certifications?select=id,name');
+  if (!certRes.ok) throw new Error(`자격증 조회 실패: ${certRes.status}`);
+  const certs = new Map((await certRes.json()).map(({ name, id }) => [name, id]));
+  const existingRes = await sb('exam_schedules?select=certification_id,round,year,source&year=eq.2027');
+  if (!existingRes.ok) throw new Error(`기존 2027 일정 조회 실패: ${existingRes.status}`);
+  const existing = await existingRes.json();
+  const fetched_at = new Date().toISOString();
+  const rows = Object.entries(plans2027).flatMap(([name, plan]) => {
+    const certification_id = certs.get(name);
+    if (!plan.rows.length) return [];
+    if (!certification_id) {
+      if (dry) return [];
+      throw new Error(`자격증 ID 없음: ${name}`);
     }
-    const url =
-      `https://www.wanted.co.kr/api/chaos/navigation/v1/results` +
-      `?job_group_id=${map.job_group_id}&job_ids=${map.job_ids}` +
-      `&years=-1&locations=all&company_types=all&limit=100&offset=0`;
-    const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' } });
-    const json = await res.json();
-    const list = json?.data ?? [];
-
-    const threshold = f.experience_max > 0 ? f.experience_max : 3;
-    const rows = [];
-    for (const it of list) {
-      // 경력 필터: 신입이거나 요구 경력 하한이 임계 이하
-      if (!it.is_newbie && (it.annual_from ?? 99) > threshold) continue;
-      // 지역 필터
-      if (f.location && !(it.address?.location || '').includes(f.location)) continue;
-      // 키워드 제외
-      const pos = it.position || '';
-      if ((f.keywords_exclude || []).some((k) => pos.includes(k))) continue;
-      if ((f.keywords_include || []).length && !(f.keywords_include).some((k) => pos.includes(k))) continue;
-
-      const exp = it.is_newbie
-        ? '신입'
-        : `${it.annual_from ?? '?'}~${it.annual_to ?? '?'}년`;
-      rows.push({
-        source: 'wanted',
-        external_id: String(it.id),
-        company_name: it.company?.name ?? null,
-        position: pos,
-        job_category: f.job_category,
-        experience: exp,
-        location: [it.address?.location, it.address?.district].filter(Boolean).join(' '),
-        url: `https://www.wanted.co.kr/wd/${it.id}`,
-        due_date: null, // 원티드 목록 API는 마감일 미제공 (상시)
-        filter_id: f.id,
-        raw: it,
-        fetched_at: new Date().toISOString(),
-      });
-    }
-    total += await upsert('job_postings', rows, 'source,external_id');
-    console.log(`원티드[${f.name}]: ${list.length}건 수신 → ${rows.length}건 매칭`);
-  }
-  await logSync('wanted', 'success', total);
-};
-
-// ============================================================
-// 사람인 채용공고 (공식 Open API) — 실제 마감일/게시일 제공
-// 키워드/지역은 job_filters 재사용. SARAMIN_ACCESS_KEY 없으면 건너뜀.
-const SARAMIN_API = 'https://oapi.saramin.co.kr/job-search';
-
-const collectSaramin = async () => {
-  if (!SARAMIN_ACCESS_KEY) {
-    console.log('사람인: SARAMIN_ACCESS_KEY 없음 → 건너뜀');
-    return;
-  }
-  const filterRes = await sb('job_filters?select=*&is_active=eq.true');
-  const filters = await filterRes.json();
-
-  let total = 0;
-  for (const f of filters) {
-    const kw = (f.keywords_include?.length ? f.keywords_include : [f.job_category])
-      .filter(Boolean)
-      .join(','); // 사람인 keywords 콤마 = OR
-    const params = new URLSearchParams({
-      'access-key': SARAMIN_ACCESS_KEY,
-      keywords: kw,
-      sort: 'pd', // 게시일 역순(최신)
-      count: '110',
-      start: '0',
+    return plan.rows.map(row => {
+      const candidates = existing.filter(old =>
+        String(old.certification_id) === String(certification_id)
+        && scheduleKey2027(name, old) === scheduleKey2027(name, row));
+      const match = candidates.find(old => old.source === 'manual') ?? candidates[0];
+      return { ...row, round: match?.round ?? row.round, certification_id, source: 'manual',
+        raw: { official_plan: plan.url }, fetched_at };
     });
-    const res = await fetch(`${SARAMIN_API}?${params}`, { headers: { Accept: 'application/json' } });
-    if (!res.ok) {
-      console.log(`사람인[${f.name}] 응답 실패 ${res.status}`);
-      continue;
-    }
-    const json = await res.json();
-    const list = json?.jobs?.job ?? [];
-
-    const rows = [];
-    for (const it of list) {
-      const title = it.position?.title || '';
-      if ((f.keywords_exclude || []).some((k) => title.includes(k))) continue;
-      const loc = it.position?.location?.name || '';
-      if (f.location && !loc.includes(f.location)) continue;
-
-      rows.push({
-        source: 'saramin',
-        external_id: String(it.id),
-        company_name: it.company?.detail?.name ?? null,
-        position: title,
-        job_category: it.position?.['job-mid-code']?.name ?? f.job_category,
-        experience: it.position?.['experience-level']?.name ?? null,
-        location: loc || null,
-        url: it.url ?? null,
-        due_date: (it['expiration-date'] || '').slice(0, 10) || null, // 실제 마감일
-        filter_id: f.id,
-        raw: it, // posting-date 등 원본 보존
-        fetched_at: new Date().toISOString(),
-      });
-    }
-    total += await upsert('job_postings', rows, 'source,external_id');
-    console.log(`사람인[${f.name}]: ${list.length}건 수신 → ${rows.length}건 매칭`);
-  }
-  await logSync('saramin', 'success', total);
-};
-
-// ============================================================
-// 문제 은행 — Gemini로 필기/실기 문제 생성 (동기 generateContent)
-// ============================================================
-// 종목 × (필기/실기)별 목표 개수까지만 부족분 생성 → reviewed=false로 저장.
-// 비용 통제 + 매일 돌아도 폭주 방지. GEMINI_API_KEY 없으면 건너뜀.
-// 키 발급: https://aistudio.google.com/apikey (무료 티어 제공)
-const QUIZ_TARGET = 15;       // 종목·유형당 목표 보유 문제 수
-const QUIZ_BATCH = 8;         // 1회 생성 개수
-const QUIZ_MODEL = 'gemini-2.0-flash'; // 무료 티어. 최신 모델로 교체 가능
-const EXAM_TYPES = [
-  { key: 'written', label: '필기' },
-  { key: 'practical', label: '실기' },
-];
-// 단일 시험(실기 없음) 종목 → 필기 문제만 생성
-const WRITTEN_ONLY = new Set(['ADsP', 'DAsP']);
-
-// 생성 문제 JSON 스키마 (Gemini responseSchema — type은 대문자)
-const QUIZ_SCHEMA = {
-  type: 'OBJECT',
-  properties: {
-    questions: {
-      type: 'ARRAY',
-      items: {
-        type: 'OBJECT',
-        properties: {
-          category: { type: 'STRING' },
-          question: { type: 'STRING' },
-          choices: { type: 'ARRAY', items: { type: 'STRING' } },
-          answer_index: { type: 'INTEGER' },
-          explanation: { type: 'STRING' },
-        },
-        required: ['category', 'question', 'choices', 'answer_index', 'explanation'],
-      },
-    },
-  },
-  required: ['questions'],
-};
-
-// (cert, exam_type)의 현재 보유 문제 수
-const quizCount = async (certId, examType) => {
-  const res = await sb(
-    `quiz_questions?select=id&certification_id=eq.${certId}&exam_type=eq.${examType}`,
-    { headers: { Prefer: 'count=exact' } }
-  );
-  const range = res.headers.get('content-range'); // 형식: "0-9/42"
-  if (range && range.includes('/')) return Number(range.split('/')[1]) || 0;
-  const arr = await res.json();
-  return Array.isArray(arr) ? arr.length : 0;
-};
-
-// Gemini에 문제 n개 요청 → 파싱된 배열 반환
-const askGemini = async (certName, examLabel, n) => {
-  const prompt =
-    `너는 한국 국가기술자격 출제위원이야. "${certName}" ${examLabel} 시험 대비 ` +
-    `4지선다 문제 ${n}개를 만들어줘.\n` +
-    `- 실제 시험 난이도와 출제 범위에 맞출 것\n` +
-    `- category: 해당 문제의 과목/파트명\n` +
-    `- choices: 보기 정확히 4개\n` +
-    `- answer_index: 정답 보기의 0-based 인덱스\n` +
-    `- explanation: 왜 그 답이 정답인지 2~3문장 해설\n` +
-    `- 보기와 해설은 사실에 근거해 정확해야 함`;
-
-  const url =
-    `https://generativelanguage.googleapis.com/v1beta/models/${QUIZ_MODEL}:generateContent` +
-    `?key=${encodeURIComponent(GEMINI_API_KEY)}`;
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: {
-        responseMimeType: 'application/json',
-        responseSchema: QUIZ_SCHEMA,
-      },
-    }),
   });
-  if (!res.ok) throw new Error(`Gemini ${res.status}: ${(await res.text()).slice(0, 200)}`);
-  const json = await res.json();
-  const text = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-  const parsed = JSON.parse(text);
-  // 보기 4개·정답 인덱스 유효성만 통과시킴 (방어)
-  return (parsed.questions || []).filter(
-    (q) =>
-      Array.isArray(q.choices) &&
-      q.choices.length === 4 &&
-      q.answer_index >= 0 &&
-      q.answer_index < 4
-  );
+  const n = await upsert('exam_schedules', rows, 'certification_id,round');
+  console.log(`2027 공식 일정: ${n}건 동기화`);
+  await logSync('official', 'success', n);
 };
 
-const collectQuiz = async () => {
-  if (!GEMINI_API_KEY) {
-    console.log('문제: GEMINI_API_KEY 없음 → 건너뜀');
-    return;
-  }
-  const certRes = await sb('certifications?select=id,name&is_active=eq.true');
-  let certs = await certRes.json();
-
-  // QUIZ_CERTS="ADsP,DAsP" 처럼 지정하면 해당 종목만 생성 (없으면 전체)
-  if (QUIZ_CERTS) {
-    const want = new Set(QUIZ_CERTS.split(',').map((s) => s.trim()));
-    certs = certs.filter((c) => want.has(c.name));
-  }
-
-  let total = 0;
-  for (const cert of certs) {
-    const types = WRITTEN_ONLY.has(cert.name) ? EXAM_TYPES.slice(0, 1) : EXAM_TYPES;
-    for (const { key, label } of types) {
-      const have = dry ? 0 : await quizCount(cert.id, key);
-      const need = QUIZ_TARGET - have;
-      if (need <= 0) {
-        console.log(`문제[${cert.name} ${label}]: ${have}개 보유 → 충분`);
-        continue;
-      }
-      const ask = Math.min(need, QUIZ_BATCH);
-      const questions = await askGemini(cert.name, label, ask);
-      const now = new Date().toISOString();
-      const rows = questions.map((q) => ({
-        certification_id: cert.id,
-        exam_type: key,
-        category: q.category || null,
-        question: q.question,
-        choices: q.choices,
-        answer_index: q.answer_index,
-        explanation: q.explanation,
-        reviewed: false,
-        source: 'ai',
-        raw: { model: QUIZ_MODEL },
-        created_at: now,
-      }));
-      if (dry) {
-        console.log(`[DRY] 문제[${cert.name} ${label}]: ${rows.length}개 생성`, JSON.stringify(rows[0]).slice(0, 160));
-      } else {
-        const r = await sb('quiz_questions', {
-          method: 'POST',
-          headers: { Prefer: 'return=minimal' },
-          body: JSON.stringify(rows),
-        });
-        if (!r.ok) throw new Error(`quiz insert 실패 ${r.status}: ${await r.text()}`);
-      }
-      total += rows.length;
-      console.log(`문제[${cert.name} ${label}]: +${rows.length}개 (보유 ${have} → ${have + rows.length})`);
-    }
-  }
-  await logSync('quiz', 'success', total);
-  console.log(`문제 생성 종료: 총 +${total}개 (미검수)`);
-};
-
-// ============================================================
 const main = async () => {
-  console.log(`수집 시작 (dry=${dry}, quizOnly=${QUIZ_ONLY === '1'})`);
-
-  // 자정 워크플로 등 문제 생성만 돌릴 때
-  if (QUIZ_ONLY === '1') {
-    try {
-      await collectQuiz();
-    } catch (e) {
-      console.error('문제 생성 실패:', e.message);
-      await logSync('quiz', 'error', 0, e.message);
-    }
-    console.log('수집 종료');
-    return;
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
+    throw new Error('SUPABASE_URL 또는 SUPABASE_SERVICE_ROLE_KEY가 없습니다.');
   }
-
-  try {
-    await collectQnet();
-  } catch (e) {
-    console.error('큐넷 실패:', e.message);
-    await logSync('qnet', 'error', 0, e.message);
-  }
-  try {
-    await collectWanted();
-  } catch (e) {
-    console.error('원티드 실패:', e.message);
-    await logSync('wanted', 'error', 0, e.message);
-  }
-  try {
-    await collectSaramin();
-  } catch (e) {
-    console.error('사람인 실패:', e.message);
-    await logSync('saramin', 'error', 0, e.message);
-  }
-  console.log('수집 종료');
+  await syncOfficial();
+  if (process.env.SCHEDULES_ONLY !== '1') await collectQnet();
 };
 
-main();
+main().catch(error => {
+  console.error(error.message);
+  process.exitCode = 1;
+});

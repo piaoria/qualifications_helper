@@ -3,40 +3,18 @@ import { html, esc } from '../utils/dom.js';
 import { daysUntil, ddayLabel } from '../utils/date.js';
 import { nextMilestone } from '../utils/exam.js';
 import { getExamSchedules } from '../services/certificationService.js';
-import { getJobPostings } from '../services/jobService.js';
 import { isPinned, togglePin } from '../services/pinService.js';
 import { DdayBadge } from '../components/DdayBadge.js';
 import { EmptyState, LoadingState, ErrorState } from '../components/EmptyState.js';
 import { Icon } from '../components/Icon.js';
 
 // 원시 항목 → 표시용 정규화 (+ 고정 여부)
-const toItem = (raw) => {
-  const it =
-    raw.type === 'exam'
-      ? {
-          type: 'exam',
-          id: raw.data.id,
-          date: nextMilestone(raw.data)?.date ?? null,
-          name: raw.data.certifications?.name ?? '자격증',
-          sub: nextMilestone(raw.data)?.label ?? '',
-          suffix: '까지',
-          icon: 'cap',
-          tag: '자격증',
-          url: null,
-        }
-      : {
-          type: 'job',
-          id: raw.data.id,
-          date: raw.data.due_date,
-          name: raw.data.company_name ?? '공고',
-          sub: raw.data.position ?? '',
-          suffix: '',
-          icon: 'briefcase',
-          tag: '공고',
-          url: raw.data.url ?? null,
-        };
-  it._pinned = isPinned(it.type, it.id);
-  return it;
+const toItem = (exam) => {
+  const next = nextMilestone(exam);
+  return {
+    id: exam.id, date: next?.date ?? null, name: exam.certifications?.name ?? '자격증',
+    sub: next?.label ?? '', _pinned: isPinned('exam', exam.id),
+  };
 };
 
 const Hero = (it, onPin) => {
@@ -44,16 +22,14 @@ const Hero = (it, onPin) => {
   const inner = `
     <div class="hero__info">
       <div class="hero__tagrow">
-        <span class="hero__tag">${Icon(it.icon, { size: 14 })}<span>${it.tag}</span></span>
+        <span class="hero__tag">${Icon('cap', { size: 14 })}<span>자격증</span></span>
         <button class="pin ${it._pinned ? 'pin--on' : ''}" data-pin>${it._pinned ? '고정됨' : '고정'}</button>
       </div>
       <h3 class="hero__title">${esc(it.name)}</h3>
-      <p class="hero__sub">${esc(it.sub)}${it.sub ? it.suffix : ''}</p>
+      <p class="hero__sub">${esc(it.sub)}${it.sub ? '까지' : ''}</p>
     </div>
     <div class="hero__dday ${soon ? 'hero__dday--soon' : ''}">${ddayLabel(it.date)}</div>`;
-  const el = it.url
-    ? html(`<a class="hero" href="${esc(it.url)}" target="_blank" rel="noopener">${inner}</a>`)
-    : html(`<article class="hero">${inner}</article>`);
+  const el = html(`<article class="hero">${inner}</article>`);
   el.querySelector('[data-pin]').addEventListener('click', (ev) => {
     ev.preventDefault();
     ev.stopPropagation();
@@ -64,7 +40,7 @@ const Hero = (it, onPin) => {
 
 const Row = (it, onPin) => {
   const inner = `
-    <span class="up__icon">${Icon(it.icon, { size: 16 })}</span>
+    <span class="up__icon">${Icon('cap', { size: 16 })}</span>
     <div class="up__body">
       <span class="up__title">${esc(it.name)}</span>
       <span class="up__sub">${esc(it.sub)}</span>
@@ -72,9 +48,7 @@ const Row = (it, onPin) => {
     <button class="pin ${it._pinned ? 'pin--on' : ''}" data-pin>${it._pinned ? '고정됨' : '고정'}</button>
     ${DdayBadge(it.date)}`;
   const cls = `up ${it._pinned ? 'up--pinned' : ''}`;
-  const el = it.url
-    ? html(`<a class="${cls}" href="${esc(it.url)}" target="_blank" rel="noopener">${inner}</a>`)
-    : html(`<div class="${cls}">${inner}</div>`);
+  const el = html(`<div class="${cls}">${inner}</div>`);
   el.querySelector('[data-pin]').addEventListener('click', (ev) => {
     ev.preventDefault();
     ev.stopPropagation();
@@ -95,9 +69,8 @@ export const DashboardPage = async (mount) => {
   mount.replaceChildren(view);
 
   let exams = [];
-  let jobs = [];
   try {
-    [exams, jobs] = await Promise.all([getExamSchedules(), getJobPostings()]);
+    exams = await getExamSchedules();
   } catch (err) {
     body.replaceChildren(ErrorState('데이터를 불러오지 못했어요'));
     console.error(err);
@@ -114,7 +87,7 @@ export const DashboardPage = async (mount) => {
   };
 
   const onPin = (it) => {
-    togglePin(it.type, it.id);
+    togglePin('exam', it.id);
     render();
   };
 
@@ -131,10 +104,7 @@ export const DashboardPage = async (mount) => {
   };
 
   const render = () => {
-    const all = [
-      ...exams.map((e) => ({ type: 'exam', data: e })),
-      ...jobs.map((j) => ({ type: 'job', data: j })),
-    ].map(toItem);
+    const all = exams.map(toItem);
 
     const pinned = all.filter((it) => it._pinned).sort(byDate);
     const upcoming = all

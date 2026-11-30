@@ -5,6 +5,16 @@ on:
   schedule:
     - cron: '0 21 * * *'
   workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - 'src/data/schedules-2027.mjs'
+      - 'scripts/collect.mjs'
+      - '.github/workflows/collect.yml'
+
+concurrency:
+  group: exam-collection
+  cancel-in-progress: false
 
 jobs:
   collect:
@@ -20,4 +30,4 @@ jobs:
           SUPABASE_URL: https://vghkaykcqvihamirnhma.supabase.co
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
-          SARAMIN_ACCESS_KEY: ${{ secrets.SARAMIN_ACCESS_KEY }}
+          SCHEDULES_ONLY: ${{ github.event_name == 'push' && '1' || '0' }}

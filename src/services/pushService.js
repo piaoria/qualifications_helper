@@ -72,7 +72,7 @@ export const subscribePush = async () => {
 export const syncAlarms = async () => {
   if (!VAPID_PUBLIC_KEY) return;
   const dev = deviceId();
-  const rows = listAlarms().map((a) => ({
+  const rows = listAlarms().filter(a => a.type === 'exam').map((a) => ({
     device_id: dev,
     ref_type: a.type,
     ref_id: a.id,

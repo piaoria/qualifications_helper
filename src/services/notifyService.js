@@ -41,30 +41,19 @@ const show = async (title, opts) => {
   return reg.showNotification(title, opts);
 };
 
-// 알림 켜진 항목 중 오늘이 D-N 이내인 것 알림. exams/jobs 데이터를 받아 검사.
-export const runLocalCheck = async (exams = [], jobs = []) => {
+// 알림 켜진 시험 중 오늘이 D-N 이내인 항목만 발송.
+export const runLocalCheck = async (exams = []) => {
   if (notifyPermission() !== 'granted') return;
   const examById = new Map(exams.map((e) => [String(e.id), e]));
-  const jobById = new Map(jobs.map((j) => [String(j.id), j]));
 
   for (const { type, id, days } of listAlarms()) {
-    let date = null;
-    let name = '';
-    let stage = '마감';
-    if (type === 'exam') {
-      const e = examById.get(id);
-      if (!e) continue;
-      const next = nextMilestone(e);
-      if (!next) continue;
-      date = next.date;
-      stage = next.label;
-      name = e.certifications?.name ?? '자격증';
-    } else if (type === 'job') {
-      const j = jobById.get(id);
-      if (!j || !j.due_date) continue;
-      date = j.due_date;
-      name = `[${j.company_name}] ${j.position}`;
-    }
+    if (type !== 'exam') continue;
+    const e = examById.get(id);
+    if (!e) continue;
+    const next = nextMilestone(e);
+    if (!next) continue;
+    const { date, label: stage } = next;
+    const name = e.certifications?.name ?? '자격증';
 
     const left = daysUntil(date);
     if (left === null || left < 0 || left > days) continue;

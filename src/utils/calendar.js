@@ -33,12 +33,6 @@ export const examEvents = (exams) => {
   return evs;
 };
 
-// 공고 마감일 → 이벤트 (마감일 있는 것만)
-export const jobEvents = (jobs) =>
-  jobs
-    .filter((j) => j.due_date)
-    .map((j) => ({ date: String(j.due_date).slice(0, 10), type: 'job', label: `${j.company_name} 마감` }));
-
 const d10 = (v) => String(v).slice(0, 10);
 const eachDay = (start, end) => {
   const out = [];
@@ -71,8 +65,8 @@ export const rangeEvents = (exams) => {
   return out;
 };
 
-// 단일 일자 → 점 이벤트 (시험일·발표일·공고 마감, 단일 접수)
-export const pointEvents = (exams, jobs) => {
+// 단일 일자 → 점 이벤트 (시험일·발표일, 단일 접수)
+export const pointEvents = (exams) => {
   const evs = [];
   const add = (date, type, label) => {
     if (date) evs.push({ date: d10(date), type, label });
@@ -87,7 +81,6 @@ export const pointEvents = (exams, jobs) => {
     add(ex.written_result_date, 'result', `${name} 필기발표`);
     add(ex.final_result_date, 'result', `${name} 최종발표`);
   }
-  for (const j of jobs) add(j.due_date, 'job', `${j.company_name} 마감`);
   return evs;
 };
 

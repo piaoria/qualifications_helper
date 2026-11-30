@@ -1,25 +1,22 @@
 // 앱 진입점 — 하단 nav 라우팅
 import { DashboardPage } from './pages/DashboardPage.js';
 import { SchedulePage } from './pages/SchedulePage.js';
-import { JobPage } from './pages/JobPage.js';
 import { QuizPage } from './pages/QuizPage.js';
 import { runLocalCheck } from './services/notifyService.js';
 import { isPushActive } from './services/pushService.js';
 import { getExamSchedules } from './services/certificationService.js';
-import { getJobPostings } from './services/jobService.js';
 import { openInbox } from './components/NotifyInbox.js';
 import { unreadCount } from './utils/notifyStore.js';
 
 const routes = {
   dashboard: DashboardPage,
   schedule: SchedulePage,
-  jobs: JobPage,
   quiz: QuizPage,
 };
 
 const view = document.getElementById('view');
 const tabs = document.querySelectorAll('.navbtn');
-const ORDER = ['dashboard', 'schedule', 'jobs', 'quiz'];
+const ORDER = ['dashboard', 'schedule', 'quiz'];
 let current = 'dashboard';
 
 const navigate = (name) => {
@@ -94,8 +91,8 @@ if ('serviceWorker' in navigator) {
 window.addEventListener('load', async () => {
   try {
     if (await isPushActive()) return;
-    const [exams, jobs] = await Promise.all([getExamSchedules(), getJobPostings()]);
-    await runLocalCheck(exams, jobs);
+    const exams = await getExamSchedules();
+    await runLocalCheck(exams);
     await refreshBadge();
   } catch (err) {
     console.error('로컬 알림 검사 실패:', err);

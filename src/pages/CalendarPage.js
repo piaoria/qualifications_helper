@@ -1,15 +1,15 @@
 // 달력 렌더 — 월별 일정 + 날짜별 상세
-// 이미 불러온 exams/jobs를 받아 root에 달력을 그린다 (일정 페이지에서 재사용).
+// 이미 불러온 exams를 받아 root에 달력을 그린다 (일정 페이지에서 재사용).
 import { html, esc } from '../utils/dom.js';
 import { ymd, buildMonthGrid, rangeEvents, pointEvents, expandByDate, groupByDate } from '../utils/calendar.js';
 import { Icon } from '../components/Icon.js';
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
-const TYPE_LABEL = { exam: '시험', apply: '접수', result: '발표', job: '마감' };
+const TYPE_LABEL = { exam: '시험', apply: '접수', result: '발표' };
 
-export const mountCalendar = (root, exams, jobs) => {
+export const mountCalendar = (root, exams) => {
   const ranges = rangeEvents(exams);
-  const points = pointEvents(exams, jobs);
+  const points = pointEvents(exams);
   const pointMap = groupByDate(points);
   const detailMap = expandByDate(ranges, points);
   const today = new Date();
@@ -67,7 +67,6 @@ export const mountCalendar = (root, exams, jobs) => {
           <span class="lg"><i class="dot dot--apply"></i>접수</span>
           <span class="lg"><i class="dot dot--exam"></i>시험</span>
           <span class="lg"><i class="dot dot--result"></i>발표</span>
-          <span class="lg"><i class="dot dot--job"></i>마감</span>
           <button class="cal__today" data-today>오늘</button>
         </div>
         <div class="cal__detail">

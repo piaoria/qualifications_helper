@@ -43,20 +43,16 @@ const ddayLabel = (d: number) => (d === 0 ? 'D-DAY' : `D-${d}`);
 
 Deno.serve(async () => {
   const [{ data: targets }, { data: subs }] = await Promise.all([
-    supabase.from('alarm_targets').select('*'),
+    supabase.from('alarm_targets').select('*').eq('ref_type', 'exam'),
     supabase.from('push_subscriptions').select('*'),
   ]);
   const subByDevice = new Map((subs ?? []).map((s) => [s.device_id, s.subscription]));
 
-  // 필요한 시험/공고만 로드
+  // 시험 일정만 로드
   const { data: exams } = await supabase
     .from('exam_schedules')
     .select('id,round,certifications(name),written_apply_start,written_exam_start,written_result_date,practical_apply_start,practical_exam_start,final_result_date');
-  const { data: jobs } = await supabase
-    .from('job_postings')
-    .select('id,company_name,position,due_date');
   const examById = new Map((exams ?? []).map((e) => [String(e.id), e]));
-  const jobById = new Map((jobs ?? []).map((j) => [String(j.id), j]));
 
   let sent = 0;
   for (const t of targets ?? []) {
@@ -64,23 +60,16 @@ Deno.serve(async () => {
     if (!sub) continue;
 
     let date: string | null = null;
-    let name = '';
-    let stage = '마감';
-    if (t.ref_type === 'exam') {
-      const e = examById.get(String(t.ref_id));
-      if (!e) continue;
-      for (const [key, label] of MILESTONES) {
-        const d = daysUntil((e as Record<string, string>)[key]);
-        if (d !== null && d >= 0) { date = (e as Record<string, string>)[key]; stage = label; break; }
-      }
-      // @ts-ignore — 조인 형태
-      name = e.certifications?.name ?? '자격증';
-    } else if (t.ref_type === 'job') {
-      const j = jobById.get(String(t.ref_id));
-      if (!j || !j.due_date) continue;
-      date = j.due_date;
-      name = `[${j.company_name}] ${j.position}`;
+    let stage = '';
+    const e = examById.get(String(t.ref_id));
+    if (!e) continue;
+    for (const [key, label] of MILESTONES) {
+      const value = (e as unknown as Record<string, string>)[key];
+      const d = daysUntil(value);
+      if (d !== null && d >= 0) { date = value; stage = label; break; }
     }
+    const cert = e.certifications as unknown as { name: string } | null;
+    const name = cert?.name ?? '자격증';
 
     const left = daysUntil(date);
     if (left === null || left < 0 || left > t.days) continue;

@@ -1,5 +1,5 @@
 // Service Worker — 오프라인 캐시 (앱 셸) + 웹푸시
-const CACHE = 'qh-v26';
+const CACHE = 'qh-v27';
 
 // 최초 설치 시 미리 캐시할 앱 셸 (나머지는 런타임 캐시)
 const SHELL = [
@@ -8,6 +8,7 @@ const SHELL = [
   './manifest.json',
   './src/styles/main.css',
   './src/app.js',
+  './src/data/schedules-2027.mjs',
 ];
 
 self.addEventListener('install', (e) => {
@@ -89,6 +90,7 @@ self.addEventListener('push', (e) => {
   } catch {
     data = { title: '취준이', body: e.data ? e.data.text() : '' };
   }
+  if (typeof data.tag === 'string' && data.tag.startsWith('job:')) return;
   const title = data.title || '취준이';
   e.waitUntil(
     Promise.all([
