@@ -1,7 +1,7 @@
 // 2027년 시행계획에 명시된 날짜만 사용한다. 미확정 날짜는 달력/알림에서 제외.
 const MOEL = 'https://www.moel.go.kr/news/notice/noticeView.do?bbs_seq=20261100752';
 const QNET = 'https://www.q-net.or.kr/man004.do?ARTL_SEQ=5283125&BOARD_ID=Q001&gSite=Q&id=man00402';
-const DATAQ = 'https://www.dataq.or.kr/www/accept/schedule.do';
+const DATAQ = 'https://www.dataq.or.kr/www/board/view.do?bbsKey=eyJiYnNhdHRyU2VxIjoxLCJiYnNTZXEiOjU4ODA2NH0%3D&boardKind=notice';
 
 const date = (md) => md ? `2027-${md}` : null;
 const schedule = (number, [wa, wae, we, wee, wr, pa, pae, pe, pee, fr]) => ({
@@ -31,17 +31,18 @@ export const plans2027 = {
     ],
   },
   빅데이터분석기사: {
-    url: MOEL, source: '고용노동부·한국데이터산업진흥원 시행계획',
-    note: '최종 발표일은 시행계획의 연도 표기가 시험일보다 앞서 있어 공식 정정 확인 후 반영합니다.',
+    url: DATAQ, source: 'DataQ 2027년도 시행 공고',
     rows: [
-      schedule(14, ['03-08','03-12','04-10',null,'04-30','05-24','05-28','06-26',null,null]),
-      schedule(15, ['08-02','08-06','09-04',null,'09-24','10-25','10-29','11-27',null,null]),
+      schedule(14, ['03-08','03-12','04-10',null,'04-30','05-24','05-28','06-26',null,'07-16']),
+      schedule(15, ['08-02','08-06','09-04',null,'09-24','10-25','10-29','11-27',null,'12-17']),
     ],
   },
   DAsP: {
-    url: DATAQ, source: 'DataQ 공식 일정',
-    note: '2027년 공식 일정 미확인 · 2026년 첫 회차 참고: 접수 2/9~2/13, 시험 3/21',
-    rows: [],
+    url: DATAQ, source: 'DataQ 2027년도 시행 공고',
+    rows: [
+      schedule(62, ['02-22','02-26','03-27',null,'04-23']),
+      schedule(63, ['08-23','08-27','09-25',null,'10-22']),
+    ],
   },
 };
 

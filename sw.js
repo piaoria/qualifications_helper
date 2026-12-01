@@ -1,5 +1,5 @@
 // 일정과 화면 코드를 모두 캐시하는 정적 PWA.
-const CACHE = 'qh-v28';
+const CACHE = 'qh-v29';
 const SHELL = [
   './', './index.html', './manifest.json',
   './src/app.js',
